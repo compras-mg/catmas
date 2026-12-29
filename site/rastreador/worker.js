@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./content.js?v=20261021-1','./model.js?v=20261021-2','https://cdn.jsdelivr.net/npm/sql.js-fts5@1.4.0/dist/sql-wasm.js','https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js');
+importScripts('../catmas-diff-v2.js','./content.js?v=20261021-1','./model.js?v=20261021-2','https://cdn.jsdelivr.net/npm/sql.js-fts5@1.4.0/dist/sql-wasm.js','https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js');
 let db,publication={};
 const query=(sql,bind={})=>{const r=db.exec(sql,bind)[0];return r?r.values.map(row=>Object.fromEntries(r.columns.map((c,i)=>[c,row[i]]))):[];};
 const rowSelect=`e.*, a.label AS action_label, i.code, i.item_type, i.material_service_id, i.material_service_code, i.material_service_name, i.current_specification`;
@@ -14,11 +14,18 @@ if(f.actor){conditions.push("COALESCE(e.user_name,'')=:actor");p[':actor']=f.act
 if(f.search){const v=f.search.trim();if(/^\d+$/.test(v)){conditions.push('(CAST(i.code AS INTEGER)=:code OR CAST(i.material_service_code AS INTEGER)=:code)');p[':code']=Number(v);}else{conditions.push("(i.material_service_name LIKE :search ESCAPE '\\' OR i.current_specification LIKE :search ESCAPE '\\' OR e.details LIKE :search ESCAPE '\\')");p[':search']='%'+escapeLike(v)+'%';}}
 return {sql:' WHERE '+conditions.join(' AND '),p};}
 async function init(){
- try{const response=await fetch('../atualizacao.json',{cache:'no-store'});if(response.ok)publication=await response.json();}catch(_e){}
+ try{const response=await fetch(CatmasDiffV2.dataURL('atualizacao.json'),{cache:'no-store'});if(response.ok)publication=await response.json();}catch(_e){}
  progress('Baixando a base histórica…');
- const response=await fetch('../history.db.gz?v='+encodeURIComponent(publication.history_sha256||Date.now()),{cache:'no-store'});
+ let compressed;
+ if(publication.content_differences?.schema===2)compressed=await CatmasDiffV2.baseBytes(publication,'history');
+ else {
+ const response=await fetch(CatmasDiffV2.dataURL('history.db.gz?v='+encodeURIComponent(publication.history_sha256||Date.now()),publication),{cache:'no-store'});
  if(!response.ok)throw Error('Não foi possível carregar a base histórica ('+response.status+').');
- let compressed=new Uint8Array(await response.arrayBuffer());
+ compressed=new Uint8Array(await response.arrayBuffer());
+ }
+ if(!/^[a-f0-9]{64}$/.test(publication.history_sha256||''))throw Error('Metadados do histórico indisponíveis.');
+ const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',compressed)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(actual!==publication.history_sha256)throw Error('Histórico de outro ciclo. Recarregue em instantes.');
  progress('Abrindo o histórico e preparando os filtros…');
  let bytes;
  if('DecompressionStream' in self){bytes=new Uint8Array(await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());}else bytes=pako.ungzip(compressed);
@@ -48,8 +55,16 @@ function related(id){const selected=detail(id).row;const when=CatmasModel.relati
 }
 
 const baseBuckets=new Map();
-async function baseBucket(bucket){
- if(!baseBuckets.has(bucket))baseBuckets.set(bucket,fetch('../base-diffs-v1/'+bucket+'.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Comparação entre bases indisponível ('+r.status+').');return r.json();}).then(CatmasContent.validateBucket).catch(e=>{baseBuckets.delete(bucket);throw e;}));
+async function baseBucket(bucket,options={}){
+ if(publication.content_differences?.schema===2)return CatmasDiffV2.bucket(publication,bucket,options);
+ // CATMAS_DIFF_HASH_V1: all eight buckets must match the loaded publication.
+ const path='base-diffs-v1/'+bucket+'.json',expected=publication.content_differences?.sha256?.[path];
+ if(publication.content_differences&&!/^[a-f0-9]{64}$/.test(expected||''))throw Error('Manifesto de comparações incompleto.');
+ if(!baseBuckets.has(bucket))baseBuckets.set(bucket,fetch('../'+path+(expected?'?v='+expected:''),{cache:'no-store'}).then(async r=>{
+ if(!r.ok)throw Error('Comparação entre bases indisponível ('+r.status+').');
+ const bytes=await r.arrayBuffer();
+ if(expected){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==expected)throw Error('Comparações de outro ciclo. Recarregue em instantes.');}
+ return JSON.parse(new TextDecoder().decode(bytes));}).then(CatmasContent.validateBucket).catch(e=>{baseBuckets.delete(bucket);throw e;}));
  return baseBuckets.get(bucket);
 }
 function requestContent(item){
@@ -66,11 +81,11 @@ async function content(id){
  const item=detail(id).row;
  const requests=requestContent(item);
  let base=null,baseError=null;
- try{const bucket=await baseBucket(Number(item.item_id)%8);const rows=CatmasContent.identityRows(bucket,item);base={schema:1,sources:bucket.sources,items:{[item.item_id]:rows}};}catch(e){baseError=e.message;}
+ try{const bucket=await baseBucket(Number(item.item_id)%8,{item:Number(item.item_id)});const rows=CatmasContent.identityRows(bucket,item);base={schema:1,sources:bucket.sources,items:{[item.item_id]:rows}};}catch(e){baseError=e.message;}
  return {item,requests,base,baseError};
 }
 async function contentList(f){
- const buckets=await Promise.all(Array.from({length:8},(_,i)=>baseBucket(i)));
+ const buckets=await Promise.all(Array.from({length:8},(_,i)=>baseBucket(i,{from:f.from,to:f.to})));
  const ids=[...new Set(buckets.flatMap(b=>Object.keys(b.items).map(Number)))];
  const itemMap=new Map();
  for(let i=0;i<ids.length;i+=400){const group=ids.slice(i,i+400);for(const row of query('SELECT item_id,code,item_type,material_service_id,material_service_code,material_service_name,current_specification FROM items WHERE item_id IN ('+group.map(()=>'?').join(',')+')',group))itemMap.set(Number(row.item_id),row);}

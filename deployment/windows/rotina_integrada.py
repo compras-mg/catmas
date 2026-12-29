@@ -182,6 +182,9 @@ def validate_remote(meta, current):
         raise p.PublishError('Queda superior a 10% nos eventos; conferir antes de publicar.')
 
 def publish(gh, folder, meta):
+    if (BASE/'ativar-v2.json').exists():
+        import publicar_v2
+        return publicar_v2.publish(gh, DIFF_STATE, folder, meta, p, validate_remote)
     return di.publish(gh, DIFF_STATE, folder, meta, p, patch_pages, MARKER, validate_remote, dc.patch)
 
 def finish(gh, folder, meta):
@@ -189,7 +192,10 @@ def finish(gh, folder, meta):
     served=receipt['metadata']
     e.save_json(STATE/'ultimo-envio.json',receipt)
     verify(served)
-    di.verify_content(served,p.URL)
+    if served.get('content_differences',{}).get('schema')==2:
+        import publicar_v2
+        publicar_v2.verify_content(served,p.URL)
+    else: di.verify_content(served,p.URL)
     confirmed=di.confirm(DIFF_STATE,folder,receipt)
     e.save_json(STATE/'sucesso.json',confirmed)
     logging.info('SUCESSO: ciclo servido %s; comparacoes conferidas ate %s; ciclo solicitado %s.',
@@ -210,6 +216,9 @@ def resume_pending(gh):
     finish(gh,folder,meta)
 
 def verify(meta, timeout=600):
+    if meta.get('content_differences',{}).get('schema')==2:
+        import publicar_v2
+        return publicar_v2.verify_publication(meta,p.URL,timeout)
     limit=time.monotonic()+timeout
     while True:
         try:
