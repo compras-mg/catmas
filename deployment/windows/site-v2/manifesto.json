@@ -1,0 +1,18 @@
+{
+  "source_commit": "a9942689db4a9e55013415a190caa9964c07c248",
+  "old": {
+    "index.html": "228f22356a4b27619266e440b294e73d23b9bdd632ef97fe00e037423e5afe6a",
+    "history.html": "bd3ca2e23165f22a3fd6634a5a3e9e085aab0c7ba827027294e4b2b6064589b9",
+    "base-comparison-v1.js": "8c378a273fbb75683abcbe96f423419e46b3d6802c446d93d75c4948856116a2",
+    "rastreador/worker.js": "554a17e12764730eb25eeca5942a180ebe18d42debfdb9015face30cf5c85a9d",
+    "rastreador/content.js": "acbdfc817f2b0f4e6c99c60fe02caf902d8b1bb5dd44e992af0c0be14a7f1f6b"
+  },
+  "new": {
+    "index.html": "091cfa6e7b344fee4e3dc762622287fcf3c0741b678224077320fd9f124f7138",
+    "history.html": "7d08f37aa7b15306d4f7bf931aed3495baa4db100d047764f3791f4a2ff6bde1",
+    "base-comparison-v1.js": "92513e1b42ffdfdc573f0339ef3886c1f5e207482730cc0276f24e676c437a76",
+    "catmas-diff-v2.js": "6395f146b6201d171d51de85cdb9b03e3fd43283ea0153da83b5da9f999e3ed7",
+    "rastreador/worker.js": "3ada964f69fd56e1958bcdc4f04b9e6c3e6abecfcb2b74701ae797410321a61a",
+    "rastreador/content.js": "8d19f015cde554b65e1962b5a23caf067253249708fb41d8a93e440bff68fff1"
+  }
+}
