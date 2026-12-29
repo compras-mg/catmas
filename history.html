@@ -287,6 +287,7 @@
   </section>
 </main>
 
+<script src="catmas-diff-v2.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sql.js-fts5@1.4.0/dist/sql-wasm.js"></script>
 <script src="base-comparison-v1.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
@@ -295,7 +296,7 @@
   // CATMAS_CICLO_INTEGRADO_V1
   let publication;
   async function loadPublication() {
-    const response = await fetch("atualizacao.json", { cache: "no-store" });
+    const response = await fetch(CatmasDiffV2.dataURL("atualizacao.json"), { cache: "no-store" });
     if (!response.ok) throw new Error("Não foi possível confirmar a atualização conjunta.");
     const value = await response.json();
     if (!/^[a-f0-9]{32}$/.test(value.cycle_id || "") || !/^[a-f0-9]{64}$/.test(value.history_sha256 || ""))
@@ -348,9 +349,13 @@
   }
 
   async function loadCompressedDbBytes(url) {
+    let gzipBytes;
+    if(publication.content_differences?.schema===2) gzipBytes=await CatmasDiffV2.baseBytes(publication,"history");
+    else {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error(`Não foi possível carregar o banco histórico (${response.status}).`);
-    const gzipBytes = new Uint8Array(await response.arrayBuffer());
+    gzipBytes = new Uint8Array(await response.arrayBuffer());
+    }
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", gzipBytes));
     const received = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
     if (received !== publication.history_sha256)
@@ -1052,7 +1057,7 @@
     if (!databasePromise) databasePromise = (async () => {
       const SQL = await initSqlJs({ locateFile: file => `https://cdn.jsdelivr.net/npm/sql.js-fts5@1.4.0/dist/${file}` });
       await loadPublication();
-      const bytes = await loadCompressedDbBytes(`history.db.gz?v=${publication.history_sha256}`);
+      const bytes = await loadCompressedDbBytes(CatmasDiffV2.dataURL(`history.db.gz?v=${publication.history_sha256}`, publication));
       db = new SQL.Database(bytes);
     })().catch(error => { databasePromise = null; throw error; });
     return databasePromise;

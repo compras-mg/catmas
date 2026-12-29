@@ -26,9 +26,11 @@
     for(const row of rows) {if(!groups.has(row[6]))groups.set(row[6],[]);groups.get(row[6]).push(row);}
     for(const [sourceIndex, records] of groups) {
       const source=data.sources[sourceIndex];
-      if(!source || !/^[a-f0-9]{40}$/.test(source.before) || !/^[a-f0-9]{40}$/.test(source.after)) throw Error("Fonte inválida.");
+      if(!source || !/^[a-f0-9]{32,40}$/.test(source.before) || !/^[a-f0-9]{32,40}$/.test(source.after)) throw Error("Fonte inválida.");
       out+="<h3>Base de "+esc(date(source.published_before))+" → "+esc(date(source.published_after))+"</h3>";
+      if(source.before.length===40 && source.after.length===40) {
       out+="<p class='meta'>"+records.length+" campo(s) com diferença · <a target='_blank' rel='noopener' href='https://github.com/compras-mg/catmas/commit/"+source.before+"'>Fonte anterior</a> · <a target='_blank' rel='noopener' href='https://github.com/compras-mg/catmas/commit/"+source.after+"'>Fonte posterior</a></p>";
+      } else out+="<p class='meta'>"+records.length+" campo(s) com diferença</p>";
       out+="<div class='base-diff-scroll'><table class='base-diff-table'><thead><tr><th>Campo</th><th>Antes</th><th>Depois</th></tr></thead><tbody>";
       for(const row of records) {
         const values=marked(row[3],row[4]);
@@ -49,15 +51,15 @@
       // CATMAS_DIFF_HASH_V1: freeze comparisons to the same publication as history.
       const path="base-diffs-v1/"+bucket+".json";
       const expected=publication?.content_differences?.sha256?.[path];
-      if(publication?.content_differences && !/^[a-f0-9]{64}$/.test(expected||"")) throw Error("Manifesto incompleto.");
+      if(publication?.content_differences?.schema!==2 && publication?.content_differences && !/^[a-f0-9]{64}$/.test(expected||"")) throw Error("Manifesto incompleto.");
       const key=path+":"+(expected||"legacy");
-      if(!cache.has(key)) cache.set(key,fetch(path+(expected?"?v="+expected:""),{cache:"no-store"}).then(async r=>{
+      if(publication?.content_differences?.schema!==2 && !cache.has(key)) cache.set(key,fetch(path+(expected?"?v="+expected:""),{cache:"no-store"}).then(async r=>{
         if(!r.ok)throw Error("HTTP "+r.status);
         const bytes=await r.arrayBuffer();
         if(expected){const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");if(hash!==expected)throw Error("Comparações de outro ciclo. Recarregue em instantes.");}
         return JSON.parse(new TextDecoder().decode(bytes));
       }).catch(e=>{cache.delete(key);throw e;}));
-      const data=await cache.get(key);
+      const data=publication?.content_differences?.schema===2 ? await CatmasDiffV2.bucket(publication,bucket,{item:Number(item.item_id)}) : await cache.get(key);
       if(token===generation)container.innerHTML=html(data,item.item_id,item.code);
     } catch(error) {
       if(token===generation)container.innerHTML="<h2>Diferenças entre bases publicadas</h2><p class='notice'>Não foi possível carregar esta comparação. Recarregue a página para tentar novamente. Os registros por solicitação permanecem disponíveis.</p>";
